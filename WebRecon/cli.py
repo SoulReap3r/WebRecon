@@ -11,7 +11,7 @@ requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
 from .constants import VERSION
 from .crawler import normalise_target
 from .display import print_banner, print_crawl_summary, print_vector_scores
-from .reports import build_report, save_json
+from .reports import build_report, save_json, write_markdown
 from .wizard import run_scan, run_wizard
 
 
@@ -51,6 +51,8 @@ def parse_args() -> argparse.Namespace:
                         help="Print each URL/path as it is processed.")
     parser.add_argument("--json-output", metavar="FILE",
                         help="Save JSON report to file.")
+    parser.add_argument("--md-output", metavar="FILE",
+                        help="Save a Markdown report to file (paste it into your notes).")
     parser.add_argument("--no-color", action="store_true",
                         help="Disable ANSI color output.")
     parser.add_argument("--no-banner", action="store_true",
@@ -108,10 +110,14 @@ def main() -> int:
             print(f"  stack detected: {stack_str}\n")
         print_vector_scores(scores, colors, show_signals=args.signals)
 
-    if args.json_output:
+    if args.json_output or args.md_output:
         report = build_report(args.target, pages, scores, stack)
-        save_json(report, args.json_output)
-        print(f"  [+] report saved: {args.json_output}")
+        if args.json_output:
+            save_json(report, args.json_output)
+            print(f"  [+] report saved: {args.json_output}")
+        if args.md_output:
+            write_markdown(report, args.md_output)
+            print(f"  [+] notes saved: {args.md_output}")
 
     return 0
 

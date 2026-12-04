@@ -54,33 +54,58 @@ _TEXT_TYPES = {"text", "search", "email", "url", "tel", "password", "number", "t
 _FILL = {"email": "wbr@example.invalid", "url": "http://example.invalid/", "number": "1", "tel": "1"}
 
 
-def _get(session: requests.Session, url: str, timeout: float, max_bytes: int) -> str:
+class Reply:
+    """Status and lowercased body of one probe response. status 0 = no reply."""
+    __slots__ = ("status", "text")
+
+    def __init__(self, status: int = 0, text: str = ""):
+        self.status, self.text = status, text
+
+
+def _reply(resp: requests.Response, max_bytes: int) -> Reply:
+    raw = resp.content[:max_bytes]
+    return Reply(resp.status_code, raw.decode(resp.encoding or "utf-8", errors="replace").lower())
+
+
+def _get(session: requests.Session, url: str, timeout: float, max_bytes: int) -> Reply:
     try:
-        resp = session.get(url, timeout=timeout, verify=False, allow_redirects=True)
-        raw = resp.content[:max_bytes]
-        return raw.decode(resp.encoding or "utf-8", errors="replace").lower()
+        return _reply(session.get(url, timeout=timeout, verify=False, allow_redirects=True), max_bytes)
     except requests.RequestException:
-        return ""
+        return Reply()
 
 
-def _send_form(session, url: str, method: str, data: dict, timeout: float, max_bytes: int) -> str:
+def _send_form(session, url: str, method: str, data: dict, timeout: float, max_bytes: int) -> Reply:
     try:
         if method == "POST":
             resp = session.post(url, data=data, timeout=timeout, verify=False, allow_redirects=True)
         else:
             resp = session.get(url, params=data, timeout=timeout, verify=False, allow_redirects=True)
-        raw = resp.content[:max_bytes]
-        return raw.decode(resp.encoding or "utf-8", errors="replace").lower()
+        return _reply(resp, max_bytes)
     except requests.RequestException:
-        return ""
+        return Reply()
 
 
-def _inject(target: str, param: str, value: str) -> str:
+def _inject_many(target: str, values: dict) -> str:
     p = urlparse(target)
     qs = parse_qs(p.query, keep_blank_values=True)
-    qs[param] = [value]
-    new_query = urlencode(qs, doseq=True)
-    return urlunparse((p.scheme, p.netloc, p.path, p.params, new_query, ""))
+    for k, v in values.items():
+        qs[k] = [v]
+    return urlunparse((p.scheme, p.netloc, p.path, p.params, urlencode(qs, doseq=True), ""))
+
+
+def _reflection_context(text: str, marker: str) -> tuple[str, int]:
+    """Where the marker landed. Inside a tag means an attribute value; inside a
+    <script> block means JavaScript. Both are easier to turn into something than
+    plain page text, so they score a little higher and the detail says which."""
+    i = text.find(marker)
+    if i < 0:
+        return "in page text", 5
+    before = text[:i]
+    if before.rfind("<script") > before.rfind("</script"):
+        return "inside a <script> block", 7
+    if before.rfind("<") > before.rfind(">"):
+        return "in an attribute value", 6
+    return "in page text", 5
 
 
 def _new_hits(text: str, baseline: str, needles) -> list[str]:
@@ -88,40 +113,46 @@ def _new_hits(text: str, baseline: str, needles) -> list[str]:
     return [n for n in needles if n.lower() in text and n.lower() not in baseline]
 
 
-def _run_probes(send, baseline: str, where: str, url: str, method: str) -> list[EndpointSignal]:
+def _run_probes(send, baseline: Reply, where: str, url: str, method: str) -> list[EndpointSignal]:
     """The one evidence engine. `send(value)` puts the value into the parameter
-    or field under test and returns the lowercased body. `where` names it."""
+    or field under test and returns a Reply. `where` names it."""
     out: list[EndpointSignal] = []
+    base = baseline.text
 
     def sig(vector, weight, detail):
         out.append(EndpointSignal(url=url, method=method, source="probe",
                                   vector=vector, weight=weight, detail=detail))
 
-    text = send("../../etc/passwd")
-    hits = _new_hits(text, baseline, _LFI_HITS)
+    r = send("../../etc/passwd")
+    hits = _new_hits(r.text, base, _LFI_HITS)
     if hits:
         sig("LFI", 10, f"CONFIRMED: {where}=../../etc/passwd returned {hits[0]!r} (not in baseline)")
         return out
 
-    text = send("1'")
-    hits = _new_hits(text, baseline, _SQL_ERRORS)
+    r = send("1'")
+    hits = _new_hits(r.text, base, _SQL_ERRORS)
     if hits:
         sig("SQLI", 10, f"CONFIRMED: {where}=1' triggered a new SQL error ({hits[0][:40]})")
         return out
+    if r.status >= 500 and baseline.status and baseline.status < 500:
+        # A quote alone broke the request. Not proof of injection, but the
+        # strongest lead a quote can give you without an error message.
+        sig("SQLI", 5, f"LIKELY: {where}=1' returned HTTP {r.status}; the baseline was {baseline.status}")
 
-    text = send(_CMDI_PAYLOAD)
-    if _new_hits(text, baseline, [_MARKER]):
+    r = send(_CMDI_PAYLOAD)
+    if _new_hits(r.text, base, [_MARKER]):
         sig("CMDI", 10, f"CONFIRMED: {where}={_CMDI_PAYLOAD} echoed the marker back")
         return out
 
-    text = send(_SSTI_PAYLOAD)
-    if _new_hits(text, baseline, [_SSTI_HIT]):
+    r = send(_SSTI_PAYLOAD)
+    if _new_hits(r.text, base, [_SSTI_HIT]):
         sig("SSTI", 10, f"CONFIRMED: {where}={_SSTI_PAYLOAD} evaluated to {_SSTI_HIT}")
         return out
 
-    text = send(_MARKER)
-    if _new_hits(text, baseline, [_MARKER]):
-        sig("XSS", 5, f"{where}={_MARKER} reflected unmodified in the response")
+    r = send(_MARKER)
+    if _new_hits(r.text, base, [_MARKER]):
+        ctx, weight = _reflection_context(r.text, _MARKER.lower())
+        sig("XSS", weight, f"{where}={_MARKER} reflected unmodified {ctx}")
     return out
 
 
@@ -132,17 +163,24 @@ def probe_page(
     max_bytes: int,
     delay: float,
 ) -> list[EndpointSignal]:
-    """GET query parameters: one baseline per parameter, then the probe set."""
+    """GET query parameters: one baseline per page with every parameter set to
+    the harmless value, then each probe changes exactly one parameter. Same
+    comparison as before, one request per page instead of one per parameter."""
+    if not page.params:
+        return []
+    benign = {p: _BASE_VALUE for p in page.params}
+    if delay:
+        time.sleep(delay)
+    baseline = _get(session, _inject_many(page.url, benign), timeout, max_bytes)
+
     confirmed: list[EndpointSignal] = []
     for param in page.params:
-        if delay:
-            time.sleep(delay)
-        baseline = _get(session, _inject(page.url, param, _BASE_VALUE), timeout, max_bytes)
-
         def send(value, _p=param):
             if delay:
                 time.sleep(delay)
-            return _get(session, _inject(page.url, _p, value), timeout, max_bytes)
+            values = dict(benign)
+            values[_p] = value
+            return _get(session, _inject_many(page.url, values), timeout, max_bytes)
 
         confirmed.extend(_run_probes(send, baseline, f"?{param}", page.url, "GET"))
     return confirmed

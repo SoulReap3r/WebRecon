@@ -1,0 +1,9 @@
+{"absent_confirmed": ["LFI", "CMDI", "SSTI", "SQLI"],
+ "not_high": ["XSS", "SQLI"],
+ "probe_present": ["XSS", "SQLI"],
+ "probe_detail_contains": ["reflected unmodified in an attribute value",
+                           "reflected unmodified inside a <script> block",
+                           "reflected unmodified in page text",
+                           "LIKELY: ?id=1' returned HTTP 500"],
+ "md_contains": ["# WebRecon:", "| # | confidence | vector | score |", "Cross-Site Scripting"],
+ "max_pathscan": 0}

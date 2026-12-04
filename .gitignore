@@ -8,3 +8,4 @@ dist/
 build/
 tests/.*.json
 tests/fixtures/*/sitemap.xml.live
+tests/.*.json.md

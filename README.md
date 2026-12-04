@@ -10,6 +10,9 @@ python3 -m WebRecon -t http://TARGET/ --mode active # + probes that confirm a ve
 python3 -m WebRecon -t http://TARGET/ --exam        # top vectors + what to run next
 ```
 
+Reports: `--json-output box.json` for the machine-readable one, `--md-output
+box.md` for notes you can paste.
+
 ## Where it sits
 
 WebRecon decides *which* hole to work. It does not work the hole.
@@ -52,14 +55,20 @@ absent from that baseline body.
 | SQLi | A database error string the baseline did not have |
 | CMDi | Our own marker echoed back, nothing else |
 | SSTI | `{{1337*7331}}` evaluating to `9801547` |
-| XSS | The marker reflected unmodified |
+| XSS | The marker reflected unmodified, and where it landed |
 
 The command injection marker is split by a shell construct that collapses to
 nothing, so a shell has to have run for it to come back. A parameter that only
 reflects its input returns the payload verbatim and is reported as XSS, which is
 what it is.
 
-`HIGH` also needs a probe behind it. Score on its own comes from parameter names,
+A quote that turns a working page into an HTTP 500 is reported as a SQLi lead
+rather than a confirmation: no error text, so it is the strongest thing a quote
+can tell you on its own. Reflection says whether the marker landed in page text,
+in an attribute value or inside a `<script>` block, and scores a little higher
+for the last two.
+
+`HIGH` needs a *confirmed* probe behind it, not just any probe. Score on its own comes from parameter names,
 paths and headers, so in `quick` mode nothing reaches HIGH, by design.
 
 Earlier versions counted `root`, `www-data` and `uid=` as command injection, and
@@ -85,14 +94,21 @@ mid-crawl are dropped.
 
 ```bash
 python3 tests/run_corpus.py          # needs php on PATH; everything runs on 127.0.0.1
+python3 tests/run_corpus.py reflect  # one fixture
+python3 tests/run_corpus.py -v forms # and keep WebRecon's own output
 ```
 
-`tests/fixtures/` holds seven small PHP apps, each modelling a way real pages fool
+`tests/fixtures/` holds eight small PHP apps, each modelling a way real pages fool
 a scanner: pages that contain `root` or `49` without being vulnerable, parameters
 that reflect their input, a login form with a database error, a form that only
 pretends to run a command, a site that answers 200 to every path. `expect.json`
-in each says what must and must not be reported. Seven fixtures, 68 checks. Nothing in the
+in each says what must and must not be reported. Eight fixtures, 84 checks. Nothing in the
 fixtures runs a shell; command execution is simulated by string handling.
+
+One baseline per page, not per parameter: every parameter is set to the harmless
+value once, then each probe changes exactly one of them. The comparison is
+cleaner (baseline and probe differ in one parameter and nothing else) and a page
+with six parameters costs five fewer requests.
 
 ## Exam notes
 

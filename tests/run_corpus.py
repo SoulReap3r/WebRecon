@@ -68,7 +68,7 @@ def _restore_sitemap(fixture: str) -> None:
 def _run(port: int, out: str, verbose: bool) -> int:
     env = dict(os.environ, PYTHONPATH=ROOT)
     cmd = [sys.executable, "-m", "WebRecon", "-t", f"http://127.0.0.1:{port}/", "--mode", "full",
-           "--no-color", "--no-banner", "--json-output", out]
+           "--no-color", "--no-banner", "--json-output", out, "--md-output", out + ".md"]
     r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
     if verbose:
         print(r.stdout)
@@ -153,6 +153,9 @@ def main(argv: list[str]) -> int:
                 continue
             report = json.load(open(out))
             results = _check(report, exp)
+            md = open(out + ".md").read() if os.path.exists(out + ".md") else ""
+            for frag in exp.get("md_contains", []):
+                results.append((frag in md, f"the markdown report contains {frag!r}"))
             bad = [r for r in results if not r[0]]
             failures += len(bad)
             print(f"== {name}: {len(results) - len(bad)}/{len(results)} checks")
@@ -165,8 +168,9 @@ def main(argv: list[str]) -> int:
             except subprocess.TimeoutExpired:
                 srv.kill()
             _restore_sitemap(name)
-            if os.path.exists(out):
-                os.remove(out)
+            for f in (out, out + ".md"):
+                if os.path.exists(f):
+                    os.remove(f)
     print(f"\n{'ALL PASS' if not failures else f'{failures} FAILED'}")
     return 1 if failures else 0
 
