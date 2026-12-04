@@ -33,7 +33,12 @@ class VectorScore:
 
     @property
     def confidence(self) -> str:
-        if self.score >= 6:
+        # HIGH needs a probe that actually confirmed something. Score alone comes
+        # from parameter names, paths and headers, so a stack of guesses used to
+        # read HIGH with no evidence behind it: PHP plus a parameter called "q"
+        # was enough to rank SQL injection next to a confirmed file read.
+        probed = any(s.source == "probe" for s in self.signals)
+        if self.score >= 6 and probed:
             return "HIGH"
         if self.score >= 3:
             return "MEDIUM"
