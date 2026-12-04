@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import requests
 
 from .constants import VERSION, VECTORS
-from .crawler import crawl
+from .crawler import crawl, preflight
 from .fingerprint import fingerprint_page
 from .scorer import score_vectors
 from .techstack import detect_stack, stack_boosts
@@ -108,6 +108,22 @@ def run_scan(
     def _print(*a, **kw):
         if not quiet:
             print(*a, **kw)
+
+    typed = args.target
+    args.target, problem = preflight(session, args.target, args.timeout)
+    if problem:
+        _print(_c("\n  [!] nothing answered on that target, so nothing was tested.", "1;91", colors))
+        for line in problem.split("\n"):
+            _print(_c(f"      {line}", "91", colors))
+        _print(_c("      this is not a clean result. check:", "1;33", colors))
+        _print(_c("        - is a web server actually open there?  searchmap <ip>   or   nmap -p- <ip>", "90", colors))
+        _print(_c("        - is it on another port?  -t http://<ip>:8080/", "90", colors))
+        _print(_c("        - does it need a hostname?  add it to /etc/hosts and use that", "90", colors))
+        _print()
+        args.preflight_failed = True
+        return [], [], {}
+    if args.target != typed:
+        _print(_c(f"\n  [*] target read as {args.target}", "90", colors))
 
     _print(_c(f"\n  [*] crawling {args.target} (max {args.max_pages} pages) ...", "96", colors))
     pages = crawl(
@@ -311,6 +327,7 @@ def run_wizard(base_args: argparse.Namespace, colors: bool) -> None:
             session = build_session(args)
 
             pages, scores, stack = run_scan(args, session, mode, colors)
+            state.target = args.target
             state.last_scores = scores
             state.last_stack = stack
             state.last_pages = pages

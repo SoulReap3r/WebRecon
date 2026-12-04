@@ -9,6 +9,7 @@ from requests.packages.urllib3.exceptions import InsecureRequestWarning
 requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
 
 from .constants import VERSION
+from .crawler import normalise_target
 from .display import print_banner, print_crawl_summary, print_vector_scores
 from .reports import build_report, save_json
 from .wizard import run_scan, run_wizard
@@ -73,6 +74,7 @@ def build_session(args: argparse.Namespace) -> requests.Session:
 
 def main() -> int:
     args = parse_args()
+    args.target = normalise_target(args.target)
     colors = (not args.no_color) and sys.stdout.isatty()
 
     if not args.no_banner:
@@ -89,6 +91,10 @@ def main() -> int:
 
     session = build_session(args)
     pages, scores, stack = run_scan(args, session, args.mode, colors)
+    if not pages:
+        if not getattr(args, "preflight_failed", False):
+            print("  [!] the start page answered but nothing could be read from it - nothing to assess")
+        return 1
 
     print_crawl_summary(pages, colors)
 

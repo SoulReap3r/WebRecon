@@ -21,6 +21,11 @@ nmap / searchmap  ->  WebRecon  ->  the tool for the vector it found
                          +-- others ->  the commands it prints
 ```
 
+`-t` takes what you would type: `192.168.1.10`, `192.168.1.10:8080` or a full URL.
+A bare host is read as `http://`, and `https://` is tried when that does not answer.
+If nothing answers at all, WebRecon says so and exits 1. "No signals" only ever
+means the pages were fetched and nothing in them scored.
+
 ## Scan modes
 
 | Mode | What it does | Requests |

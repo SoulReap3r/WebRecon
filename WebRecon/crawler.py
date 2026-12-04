@@ -65,6 +65,62 @@ def _extract_params(url: str) -> list[str]:
     return list(parse_qs(urlparse(url).query).keys())
 
 
+def normalise_target(target: str) -> str:
+    """Accept what people actually type: a bare IP, a host:port, a full URL.
+
+    `webrecon -t 192.168.1.10` used to reach requests with no scheme, raise
+    MissingSchema, get swallowed with every other request error, and report
+    "0 pages crawled / no significant signals found" — which reads like a clean
+    result when in fact nothing was ever sent.
+    """
+    t = (target or "").strip()
+    if not t:
+        return t
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", t, re.I):
+        t = "http://" + t
+    parsed = urlparse(t)
+    if not parsed.path:
+        t += "/"
+    return t
+
+
+def preflight(session: requests.Session, target: str, timeout: float) -> tuple[str, str]:
+    """Resolve the target to a URL that answers. Returns (url, problem).
+
+    Tries https when plain http does not answer, so a bare host works either way.
+    A non-empty problem means nothing was tested and the caller must say so.
+    """
+    urls = [normalise_target(target)]
+    if urls[0].lower().startswith("http://"):
+        urls.append("https://" + urls[0][len("http://"):])
+    problems: list[str] = []
+    for url in urls:
+        try:
+            resp = session.get(url, timeout=timeout, verify=False, allow_redirects=True, stream=True)
+            resp.close()
+            return url, ""
+        except requests.RequestException as exc:
+            problems.append(f"{url}  ->  {_reason(exc)}")
+    return urls[0], "\n".join(problems)
+
+
+def _reason(exc: Exception) -> str:
+    """The one phrase in a requests error that tells you what to do next."""
+    text = str(exc)
+    for needle, short in (
+        ("Connection refused", "connection refused (port closed, or no web server there)"),
+        ("timed out", "timed out (filtered, or the wrong port)"),
+        ("Name or service not known", "hostname does not resolve (add it to /etc/hosts)"),
+        ("No route to host", "no route to host (VPN up? right subnet?)"),
+        ("Network is unreachable", "network unreachable (VPN up?)"),
+        ("SSL", "TLS handshake failed"),
+        ("MissingSchema", "no http:// or https:// on the target"),
+    ):
+        if needle in text:
+            return short
+    return f"{type(exc).__name__}: {text[:90]}"
+
+
 def fetch_page(
     session: requests.Session,
     url: str,
