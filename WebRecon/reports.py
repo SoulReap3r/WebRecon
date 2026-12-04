@@ -19,6 +19,7 @@ def build_report(
         "timestamp": datetime.utcnow().isoformat() + "Z",
         "stack": stack,
         "pages_crawled": len(pages),
+        "pages": [p.url for p in pages if p.status],
         "vectors": [
             {
                 "vector": vs.vector,

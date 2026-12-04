@@ -49,16 +49,57 @@ def _extract_forms(soup) -> list[dict]:
     return forms
 
 
-def _extract_links(soup, base_url: str) -> list[str]:
-    links = []
+def _extract_links(soup, base_url: str) -> tuple[list[str], list[str]]:
+    """Same-origin URLs worth visiting, and the scripts the page loads.
+
+    Only <a href> used to count. Form actions and iframes are pages too, and the
+    JS module could never find a script because no anchor ends in .js.
+    """
+    links: list[str] = []
+    scripts: list[str] = []
+
+    def keep(raw: str, into: list[str]) -> None:
+        raw = (raw or "").strip()
+        if not raw or raw.startswith(("mailto:", "javascript:", "#", "data:")):
+            return
+        abs_url = urljoin(base_url, raw)
+        if _same_origin(base_url, abs_url) and abs_url not in into:
+            into.append(abs_url)
+
     for tag in soup.find_all("a", href=True):
-        href = tag["href"].strip()
-        if href.startswith(("mailto:", "javascript:", "#")):
-            continue
-        abs_url = urljoin(base_url, href)
-        if _same_origin(base_url, abs_url):
-            links.append(abs_url)
-    return links
+        keep(tag["href"], links)
+    for tag in soup.find_all("form"):
+        keep(tag.get("action") or base_url, links)
+    for tag in soup.find_all("iframe", src=True):
+        keep(tag["src"], links)
+    for tag in soup.find_all("script", src=True):
+        keep(tag["src"], scripts)
+    return links, scripts
+
+
+def _seed_urls(session: requests.Session, start_url: str, timeout: float) -> list[str]:
+    """Paths the site itself advertises: robots.txt Disallow lines and sitemap <loc>s."""
+    p = urlparse(start_url)
+    origin = f"{p.scheme}://{p.netloc}"
+    found: list[str] = []
+    try:
+        r = session.get(origin + "/robots.txt", timeout=timeout, verify=False)
+        if r.ok and "text" in r.headers.get("content-type", "text"):
+            for line in r.text.splitlines()[:200]:
+                m = re.match(r"^\s*(?:dis)?allow\s*:\s*(\S+)", line, re.I)
+                if m and m.group(1) not in ("/", "*"):
+                    found.append(urljoin(origin + "/", m.group(1).replace("*", "")))
+    except requests.RequestException:
+        pass
+    try:
+        r = session.get(origin + "/sitemap.xml", timeout=timeout, verify=False)
+        if r.ok:
+            for loc in re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", r.text)[:200]:
+                if _same_origin(start_url, loc):
+                    found.append(loc)
+    except requests.RequestException:
+        pass
+    return found
 
 
 def _extract_params(url: str) -> list[str]:
@@ -137,10 +178,11 @@ def fetch_page(
         params = _extract_params(resp.url)
         forms: list[dict] = []
         links: list[str] = []
+        scripts: list[str] = []
         if _BS4 and "html" in content_type:
             soup = BeautifulSoup(text, "html.parser")
             forms = _extract_forms(soup)
-            links = _extract_links(soup, resp.url)
+            links, scripts = _extract_links(soup, resp.url)
         return PageResult(
             url=resp.url,
             status=resp.status_code,
@@ -149,6 +191,7 @@ def fetch_page(
             forms=forms,
             params=params,
             links=links,
+            scripts=scripts,
         )
     except requests.RequestException:
         return None
@@ -164,7 +207,7 @@ def crawl(
     verbose: bool,
 ) -> list[PageResult]:
     visited: set[str] = set()
-    queue: list[str] = [start_url]
+    queue: list[str] = [start_url] + _seed_urls(session, start_url, timeout)
     results: list[PageResult] = []
 
     while queue and len(results) < max_pages:

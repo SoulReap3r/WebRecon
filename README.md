@@ -30,7 +30,7 @@ means the pages were fetched and nothing in them scored.
 
 | Mode | What it does | Requests |
 |---|---|---|
-| `quick` | Crawl linked pages, read headers and forms, fingerprint the stack | passive |
+| `quick` | Crawl links, form actions and iframes, plus robots.txt and sitemap.xml paths; read headers and forms; fingerprint the stack | passive |
 | `active` | Plus one probe set per GET parameter to confirm a vector | injects |
 | `full` | Plus JavaScript endpoint extraction and path discovery | injects |
 
@@ -67,6 +67,23 @@ the string `49` as template injection. Both fire on ordinary pages, scored 10, a
 pushed a vector you do not have to the top of the list. That is why the baseline
 is there.
 
+The path scan (`full`) first asks for a path that cannot exist and remembers
+what the server says. Paths that answer the same way are dropped. On a site that
+returns 200 for everything this took the scan from 51 phantom findings to 0.
+
+## Tests
+
+```bash
+python3 tests/run_corpus.py          # needs php on PATH; everything runs on 127.0.0.1
+```
+
+`tests/fixtures/` holds five small PHP apps, each modelling a way real pages fool
+a scanner: pages that contain `root` or `49` without being vulnerable, parameters
+that reflect their input, a login form with a database error, a form that only
+pretends to run a command, a site that answers 200 to every path. `expect.json`
+in each says what must and must not be reported. 51 checks. Nothing in the
+fixtures runs a shell; command execution is simulated by string handling.
+
 ## Exam notes
 
 - No automated exploitation tooling is suggested anywhere. The SQLi and command
@@ -75,8 +92,9 @@ is there.
 - `active` and `full` modes do inject. They send a traversal string, a quote, a
   marker echo, a template expression and a reflection marker to every GET
   parameter they found. Keep the target in scope and the page count sensible.
-- The probes read GET query parameters only. Forms are scored from their fields
-  but not probed, so a POST-only parameter needs testing by hand.
+- Forms are probed too, submitted the way the form submits (GET or POST), one
+  baseline per form, text fields only. A form that appears on every page is
+  probed once. File inputs are left alone.
 
 ## Install
 

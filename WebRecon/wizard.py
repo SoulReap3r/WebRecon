@@ -11,7 +11,7 @@ from .crawler import crawl, preflight
 from .fingerprint import fingerprint_page
 from .scorer import score_vectors
 from .techstack import detect_stack, stack_boosts
-from .prober import probe_page
+from .prober import probe_page, probe_forms
 from .jsextract import scan_js
 from .pathscan import scan_paths
 from .models import PageResult, VectorScore, EndpointSignal
@@ -156,6 +156,7 @@ def run_scan(
                 extra_signals.extend(
                     probe_page(page, session, args.timeout, args.max_bytes, args.delay)
                 )
+        extra_signals.extend(probe_forms(pages, session, args.timeout, args.max_bytes, args.delay))
 
     if mode == "full":
         _print(_c("  [*] scanning JS endpoints ...", "96", colors))

@@ -1,0 +1,1 @@
+{"confirmed": ["CMDI"], "absent_confirmed": ["LFI", "SQLI", "SSTI"], "high": ["CMDI"], "probe_present": ["XSS"], "max_pathscan": 0}

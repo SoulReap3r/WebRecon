@@ -23,6 +23,7 @@ class PageResult:
     params: list[str]
     links: list[str]
     signals: list[EndpointSignal] = field(default_factory=list)
+    scripts: list[str] = field(default_factory=list)   # <script src>, for jsextract; not crawled as pages
 
 
 @dataclass

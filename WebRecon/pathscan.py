@@ -66,6 +66,27 @@ _PATH_VECTOR_MAP: list[tuple[str, str, int]] = [
 ]
 
 
+def _missing_profile(session: requests.Session, base: str, timeout: float):
+    """(status, size, redirect target) for a path that does not exist, or None."""
+    try:
+        r = session.get(base + "/wbr-does-not-exist-7731/", timeout=timeout, verify=False, allow_redirects=False)
+        return (r.status_code, len(r.content), r.headers.get("location", ""))
+    except requests.RequestException:
+        return None
+
+
+def _looks_missing(resp: requests.Response, missing) -> bool:
+    """Same status as the not-found page, and the same place or roughly the same size."""
+    if not missing or resp.status_code == 404:
+        return resp.status_code == 404
+    status, size, location = missing
+    if resp.status_code != status:
+        return False
+    if resp.status_code in (301, 302, 303, 307, 308):
+        return resp.headers.get("location", "") == location
+    return abs(len(resp.content) - size) < max(64, size // 10)
+
+
 def scan_paths(
     base_url: str,
     session: requests.Session,
@@ -76,12 +97,21 @@ def scan_paths(
     signals: list[EndpointSignal] = []
     base = base_url.rstrip("/")
 
+    # What does this server say about a path that cannot exist? A site that
+    # answers 200 to everything, or redirects everything to its login page,
+    # used to turn all ninety paths into findings and drown the ranking.
+    missing = _missing_profile(session, base, timeout)
+    if verbose and missing:
+        print(f"  [path] not-found looks like: HTTP {missing[0]}, {missing[1]} bytes, location={missing[2]!r}")
+
     for path in COMMON_PATHS:
         url = base + path if path.startswith("/") else urljoin(base + "/", path)
         try:
             resp = session.get(url, timeout=timeout, verify=False, allow_redirects=False)
             if delay:
                 time.sleep(delay)
+            if _looks_missing(resp, missing):
+                continue
             if resp.status_code in (200, 301, 302, 403, 401):
                 pl = path.lower()
                 for keyword, vector, weight in _PATH_VECTOR_MAP:

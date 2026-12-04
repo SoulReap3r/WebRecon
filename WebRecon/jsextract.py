@@ -16,14 +16,12 @@ _RELATIVE_PATH_RE = re.compile(r"""["'`](/[a-zA-Z0-9_/\-\.]{2,80})["'`]""")
 
 
 def _extract_js_urls(base_url: str, pages: list[PageResult]) -> list[str]:
-    from bs4 import BeautifulSoup
-    js_urls = []
+    js_urls: list[str] = []
     for page in pages:
-        if "html" not in page.content_type:
-            continue
-        # We don't have the raw HTML here — re-fetch would be needed.
-        # Instead collect src= from already-crawled link lists that end in .js
-        for link in page.links:
+        for src in page.scripts:
+            if src not in js_urls:
+                js_urls.append(src)
+        for link in page.links:                      # the old route, kept
             if link.endswith(".js") and link not in js_urls:
                 js_urls.append(link)
     return js_urls

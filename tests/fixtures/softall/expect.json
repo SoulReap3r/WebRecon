@@ -1,0 +1,2 @@
+{"confirmed": ["SQLI"], "absent_confirmed": ["LFI", "CMDI", "SSTI"], "max_pathscan": 0,
+ "crawled_contains": ["/staff-portal/", "/about.php"], "probe_detail_contains": ["POST form field 'username'"]}

@@ -1,0 +1,32 @@
+{
+ "confirmed": [
+  "SQLI",
+  "SSTI"
+ ],
+ "absent_confirmed": [
+  "CMDI",
+  "LFI"
+ ],
+ "high": [
+  "SQLI",
+  "SSTI"
+ ],
+ "probe_present": [
+  "XSS"
+ ],
+ "probe_detail_contains": [
+  "POST form field 'username'",
+  "POST form field 'name'",
+  "GET form field 'q'"
+ ],
+ "probe_detail_count_at_most": {
+  "GET form field 'q'": 1
+ },
+ "signal_sources": [
+  "js"
+ ],
+ "max_pathscan": 1,
+ "pathscan_detail_contains": [
+  "/login.php"
+ ]
+}

@@ -1,0 +1,1 @@
+{"absent_confirmed": ["LFI", "SQLI", "CMDI", "SSTI", "XSS"], "not_high": ["LFI", "SQLI", "CMDI", "SSTI", "XSS", "IDOR"], "max_pathscan": 0}

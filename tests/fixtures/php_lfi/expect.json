@@ -1,0 +1,2 @@
+{"confirmed": ["LFI", "SSTI"], "absent_confirmed": ["CMDI", "SQLI"], "high": ["LFI", "SSTI"], "not_high": ["SQLI", "XSS"],
+ "probe_present": ["XSS"], "no_probe_url_contains": ["decoy.php"], "max_pathscan": 0}
