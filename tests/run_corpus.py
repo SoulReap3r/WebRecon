@@ -20,7 +20,6 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIX = os.path.join(ROOT, "tests", "fixtures")
@@ -28,12 +27,14 @@ BASE_PORT = 8101
 
 
 def _wait(port: int, secs: float = 5.0) -> bool:
+    # a TCP connect, not an HTTP GET: a fixture that redirects off-host would
+    # make urllib chase the redirect and report the server as down
     end = time.time() + secs
     while time.time() < end:
         try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1).read(1)
-            return True
-        except Exception:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                return True
+        except OSError:
             time.sleep(0.15)
     return False
 
@@ -72,7 +73,7 @@ def _run(port: int, out: str, verbose: bool) -> int:
     if verbose:
         print(r.stdout)
         print(r.stderr, file=sys.stderr)
-    return r.returncode
+    return r.returncode, r.stdout
 
 
 def _check(report: dict, exp: dict) -> list[tuple[bool, str]]:
@@ -108,6 +109,12 @@ def _check(report: dict, exp: dict) -> list[tuple[bool, str]]:
         res.append((c <= exp["max_pathscan"], f"pathscan signals <= {exp['max_pathscan']} (got {c})"))
     for frag in exp.get("pathscan_detail_contains", []):
         res.append((any(s["source"] == "pathscan" and frag in s["detail"] for s in sigs), f"pathscan found {frag!r}"))
+    for v, cap in exp.get("max_score", {}).items():
+        got = vec.get(v, {}).get("score", 0)
+        res.append((got <= cap, f"{v} score <= {cap} (got {got})"))
+    if "pages_at_least" in exp:
+        n = report.get("pages_crawled", 0)
+        res.append((n >= exp["pages_at_least"], f"crawled at least {exp['pages_at_least']} pages (got {n})"))
     for frag in exp.get("crawled_contains", []):
         res.append((any(frag in u for u in report.get("pages", [])), f"crawled a page matching *{frag}*"))
     return res
@@ -130,7 +137,16 @@ def main(argv: list[str]) -> int:
                 print(f"== {name}: php -S did not come up on {port}")
                 failures += 1
                 continue
-            rc = _run(port, out, verbose)
+            rc, stdout = _run(port, out, verbose)
+            if exp.get("expect_no_report"):
+                results = [(rc == 1, "exit code is 1"), (not os.path.exists(out), "no report written")]
+                results += [(frag in stdout, f"output says {frag!r}") for frag in exp.get("stdout_contains", [])]
+                bad = [r for r in results if not r[0]]
+                failures += len(bad)
+                print(f"== {name}: {len(results) - len(bad)}/{len(results)} checks")
+                for ok, what in results:
+                    print(f"   {'PASS' if ok else 'FAIL'}  {what}")
+                continue
             if not os.path.exists(out):
                 print(f"== {name}: WebRecon wrote no report (exit {rc})")
                 failures += 1

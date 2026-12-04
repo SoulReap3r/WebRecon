@@ -1,0 +1,2 @@
+{"absent_confirmed": ["LFI", "SQLI", "CMDI", "SSTI", "XSS", "IDOR"], "not_high": ["IDOR", "SQLI"],
+ "max_score": {"IDOR": 3}, "pages_at_least": 12, "max_pathscan": 0}

@@ -110,9 +110,10 @@ def run_scan(
             print(*a, **kw)
 
     typed = args.target
-    args.target, problem = preflight(session, args.target, args.timeout)
+    args.target, problem, note = preflight(session, args.target, args.timeout)
     if problem:
-        _print(_c("\n  [!] nothing answered on that target, so nothing was tested.", "1;91", colors))
+        head = "the target sends you somewhere else" if "different host" in problem else "nothing answered on that target"
+        _print(_c(f"\n  [!] {head}, so nothing was tested.", "1;91", colors))
         for line in problem.split("\n"):
             _print(_c(f"      {line}", "91", colors))
         _print(_c("      this is not a clean result. check:", "1;33", colors))
@@ -122,7 +123,9 @@ def run_scan(
         _print()
         args.preflight_failed = True
         return [], [], {}
-    if args.target != typed:
+    if note:
+        _print(_c(f"\n  [*] {note}", "93", colors))
+    elif args.target != typed:
         _print(_c(f"\n  [*] target read as {args.target}", "90", colors))
 
     _print(_c(f"\n  [*] crawling {args.target} (max {args.max_pages} pages) ...", "96", colors))

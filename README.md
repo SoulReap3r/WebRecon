@@ -71,17 +71,27 @@ The path scan (`full`) first asks for a path that cannot exist and remembers
 what the server says. Paths that answer the same way are dropped. On a site that
 returns 200 for everything this took the scan from 51 phantom findings to 0.
 
+Each observation scores once. Twelve pages with the same `?id=` parameter used to
+give IDOR a score of 24 from one weak idea repeated; it now scores 2, and the
+signal says "(on 12 pages)".
+
+Redirects are followed one hop at a time. A redirect that stays on the same host
+(http to https, another port) is followed and reported. A redirect to a different
+host stops the scan and names the host, because on the exam that is a vhost name
+you need to put in `/etc/hosts` and pass with `-t`. Pages that leave the target
+mid-crawl are dropped.
+
 ## Tests
 
 ```bash
 python3 tests/run_corpus.py          # needs php on PATH; everything runs on 127.0.0.1
 ```
 
-`tests/fixtures/` holds five small PHP apps, each modelling a way real pages fool
+`tests/fixtures/` holds seven small PHP apps, each modelling a way real pages fool
 a scanner: pages that contain `root` or `49` without being vulnerable, parameters
 that reflect their input, a login form with a database error, a form that only
 pretends to run a command, a site that answers 200 to every path. `expect.json`
-in each says what must and must not be reported. 51 checks. Nothing in the
+in each says what must and must not be reported. Seven fixtures, 68 checks. Nothing in the
 fixtures runs a shell; command execution is simulated by string handling.
 
 ## Exam notes

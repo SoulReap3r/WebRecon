@@ -125,24 +125,59 @@ def normalise_target(target: str) -> str:
     return t
 
 
-def preflight(session: requests.Session, target: str, timeout: float) -> tuple[str, str]:
-    """Resolve the target to a URL that answers. Returns (url, problem).
+def _host(url: str) -> str:
+    return (urlparse(url).hostname or "").lower()
+
+
+def preflight(session: requests.Session, target: str, timeout: float) -> tuple[str, str, str]:
+    """Resolve the target to a URL that answers. Returns (url, problem, note).
 
     Tries https when plain http does not answer, so a bare host works either way.
     A non-empty problem means nothing was tested and the caller must say so.
+
+    Redirects used to be followed silently everywhere, so a target that bounced
+    to another hostname was crawled there with no warning, against the wrong
+    box. Now: a redirect that stays on the same host (http to https, another
+    port) is followed and reported in `note`; a redirect to a different host is
+    a problem, because on the exam that host is a vhost name you have to put in
+    /etc/hosts and pass explicitly.
     """
     urls = [normalise_target(target)]
     if urls[0].lower().startswith("http://"):
         urls.append("https://" + urls[0][len("http://"):])
     problems: list[str] = []
     for url in urls:
+        # Follow redirects one hop at a time. Letting requests follow them hid
+        # the off-host case entirely: the vhost name failed to resolve, and the
+        # report said "hostname does not resolve" instead of naming the host.
+        cur, hops = url, 0
         try:
-            resp = session.get(url, timeout=timeout, verify=False, allow_redirects=True, stream=True)
-            resp.close()
-            return url, ""
+            while True:
+                resp = session.get(cur, timeout=timeout, verify=False, allow_redirects=False, stream=True)
+                loc = resp.headers.get("location", "")
+                resp.close()
+                if resp.status_code not in (301, 302, 303, 307, 308) or not loc:
+                    break
+                nxt = urljoin(cur, loc)
+                if _host(nxt) != _host(url):
+                    p = urlparse(nxt)
+                    other = f"{p.scheme}://{p.netloc}/"
+                    return url, (f"{url} redirects to {other}, which is a different host.\n"
+                                 f"      That is probably a vhost name. Point the name at this IP in /etc/hosts\n"
+                                 f"      and run again with -t {other}"), ""
+                cur = nxt
+                hops += 1
+                if hops >= 5:
+                    return url, f"{url} keeps redirecting ({hops} hops, last to {cur})", ""
         except requests.RequestException as exc:
-            problems.append(f"{url}  ->  {_reason(exc)}")
-    return urls[0], "\n".join(problems)
+            problems.append(f"{cur}  ->  {_reason(exc)}")
+            continue
+        if _same_origin(url, cur):
+            return url, "", ""
+        p = urlparse(cur)
+        landed = f"{p.scheme}://{p.netloc}/"
+        return landed, "", f"{url} redirected to {landed}; crawling there"
+    return urls[0], "\n".join(problems), ""
 
 
 def _reason(exc: Exception) -> str:
@@ -224,6 +259,10 @@ def crawl(
         if delay:
             time.sleep(delay)
         if not page:
+            continue
+        if not _same_origin(start_url, page.url):
+            if verbose:
+                print(f"  [crawl] {url} left the target for {page.url}; not following")
             continue
 
         results.append(page)

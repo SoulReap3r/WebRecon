@@ -1,0 +1,1 @@
+{"expect_no_report": true, "stdout_contains": ["different host", "intranet.fixture.invalid", "/etc/hosts"]}
